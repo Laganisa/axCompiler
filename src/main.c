@@ -55,7 +55,7 @@ static int32_t create_test_src(void)
     return src_file_fd;
 }
 
-void compiler_main(void)
+void compiler_main(char *compil_file_name)
 {
     write(
         STDIO,

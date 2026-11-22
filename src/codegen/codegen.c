@@ -40,8 +40,32 @@ static void give_reg16(uint32_t *free_mask, int reg)
     }
 }
 
-void codegen(ir *ir_arr)
+check_Gen codegen(ir *ir_arr, char *compil_file_name)
 {
+    check_Gen new_gen = {0};
+
     // 파일 입력 받은거
     // 생성하고 새로운 파일로 만들기
+
+    // 새로운 파일 만들기
+
+    // 배열 순회하면서 ir을 읽은걸 기계어로 변환하기
+    int i = 0;
+
+    while (1)
+    {
+        switch (ir_arr[i].op)
+        {
+        case IR_NOP:
+
+            break;
+
+        default:
+            break;
+        }
+
+        i++;
+    }
+
+    return new_gen;
 }
