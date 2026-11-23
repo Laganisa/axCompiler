@@ -1,4 +1,4 @@
-#include "codegen.h"
+#include "../../include/codegen.h"
 
 static int sub_imm(
     uint8_t reg_d,
@@ -224,6 +224,65 @@ static int add_reg(
     ret |= ((uint32_t)sft << 22);
 
     return (int)ret;
+}
+
+int codegen_add_sub(
+    uint8_t op,
+    uint8_t reg_d,
+    uint8_t reg_n,
+    uint64_t operand,
+    uint8_t operand_kind,
+    uint32_t *instruction)
+{
+    if (instruction == 0 ||
+        (op != IR_ADD && op != IR_SUB) ||
+        reg_d > 31 ||
+        reg_n > 31)
+    {
+        return 0;
+    }
+
+    int encoded;
+
+    if (operand_kind == CODEGEN_OPERAND_IMM)
+    {
+        uint8_t shift = 0;
+        uint64_t imm12 = operand;
+
+        if (imm12 > 0xFFFu)
+        {
+            if ((operand & 0xFFFu) != 0 ||
+                (operand >> 12) > 0xFFFu)
+            {
+                return 0;
+            }
+
+            imm12 = operand >> 12;
+            shift = 1;
+        }
+
+        encoded = op == IR_ADD
+                      ? add_imm(reg_d, reg_n, (uint16_t)imm12, shift)
+                      : sub_imm(reg_d, reg_n, (uint16_t)imm12, shift);
+    }
+    else if (operand_kind == CODEGEN_OPERAND_REG)
+    {
+        if (operand > 31)
+        {
+            return 0;
+        }
+
+        encoded = op == IR_ADD
+                      ? add_reg(reg_d, reg_n, (uint8_t)operand, 0, 0)
+                      : sub_reg(reg_d, reg_n, (uint8_t)operand, 0, 0);
+    }
+    else
+    {
+        return 0;
+    }
+
+    *instruction = (uint32_t)encoded;
+    return 1;
 }
 
 static int and_imm(

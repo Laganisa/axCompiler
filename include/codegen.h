@@ -6,6 +6,28 @@
 #include "types.h"
 #include "ir.h"
 
+#define MAX_CODEGEN_SIZE (MAX_IR_SIZE * 9)
+
+enum CODEGEN_OPERAND_KIND
+{
+    CODEGEN_OPERAND_IMM = 0,
+    CODEGEN_OPERAND_REG = 1,
+};
+
+enum CODEGEN_ERROR_CODE
+{
+    CODEGEN_OK = 1,
+    CODEGEN_ERROR_INVALID_INPUT,
+    CODEGEN_ERROR_BUFFER_FULL,
+    CODEGEN_ERROR_REGISTER_EXHAUSTED,
+    CODEGEN_ERROR_UNSUPPORTED_IR,
+    CODEGEN_ERROR_INVALID_LABEL,
+    CODEGEN_ERROR_INVALID_OPERAND,
+};
+
+extern uint32_t global_codegen_buffer[MAX_CODEGEN_SIZE];
+extern uint32_t global_codegen_count;
+
 // 코드젠 확인 코드
 typedef struct check_Gen
 {
@@ -15,6 +37,14 @@ typedef struct check_Gen
     uint16_t gen_is_end; // 함수 종료코드
 
 } check_Gen;
+
+int codegen_add_sub(
+    uint8_t op,
+    uint8_t reg_d,
+    uint8_t reg_n,
+    uint64_t operand,
+    uint8_t operand_kind,
+    uint32_t *instruction);
 
 check_Gen codegen(ir *ir_arr, char *compil_file_name);
 
