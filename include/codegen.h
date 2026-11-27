@@ -25,6 +25,7 @@ enum CODEGEN_ERROR_CODE
     CODEGEN_ERROR_INVALID_OPERAND,
 };
 
+/* 코드젠 결과. 인덱스마다 AArch64 명령어 1개가 들어간다. */
 extern uint32_t global_codegen_buffer[MAX_CODEGEN_SIZE];
 extern uint32_t global_codegen_count;
 
@@ -42,10 +43,10 @@ int codegen_add_sub(
     uint8_t op,
     uint8_t reg_d,
     uint8_t reg_n,
-    uint64_t operand,
-    uint8_t operand_kind,
-    uint32_t *instruction);
+    uint64_t opnd,
+    uint8_t opnd_kind,
+    uint32_t *ins_word);
 
-check_Gen codegen(ir *ir_arr, char *compil_file_name);
+check_Gen codegen(ir *ir_arr, char *out_name);
 
 #endif

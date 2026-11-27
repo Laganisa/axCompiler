@@ -230,11 +230,11 @@ int codegen_add_sub(
     uint8_t op,
     uint8_t reg_d,
     uint8_t reg_n,
-    uint64_t operand,
-    uint8_t operand_kind,
-    uint32_t *instruction)
+    uint64_t opnd,
+    uint8_t opnd_kind,
+    uint32_t *ins_word)
 {
-    if (instruction == 0 ||
+    if (ins_word == 0 ||
         (op != IR_ADD && op != IR_SUB) ||
         reg_d > 31 ||
         reg_n > 31)
@@ -242,46 +242,46 @@ int codegen_add_sub(
         return 0;
     }
 
-    int encoded;
+    int ins;
 
-    if (operand_kind == CODEGEN_OPERAND_IMM)
+    if (opnd_kind == CODEGEN_OPERAND_IMM)
     {
         uint8_t shift = 0;
-        uint64_t imm12 = operand;
+        uint64_t imm12 = opnd;
 
         if (imm12 > 0xFFFu)
         {
-            if ((operand & 0xFFFu) != 0 ||
-                (operand >> 12) > 0xFFFu)
+            if ((opnd & 0xFFFu) != 0 ||
+                (opnd >> 12) > 0xFFFu)
             {
                 return 0;
             }
 
-            imm12 = operand >> 12;
+            imm12 = opnd >> 12;
             shift = 1;
         }
 
-        encoded = op == IR_ADD
-                      ? add_imm(reg_d, reg_n, (uint16_t)imm12, shift)
-                      : sub_imm(reg_d, reg_n, (uint16_t)imm12, shift);
+        ins = op == IR_ADD
+                  ? add_imm(reg_d, reg_n, (uint16_t)imm12, shift)
+                  : sub_imm(reg_d, reg_n, (uint16_t)imm12, shift);
     }
-    else if (operand_kind == CODEGEN_OPERAND_REG)
+    else if (opnd_kind == CODEGEN_OPERAND_REG)
     {
-        if (operand > 31)
+        if (opnd > 31)
         {
             return 0;
         }
 
-        encoded = op == IR_ADD
-                      ? add_reg(reg_d, reg_n, (uint8_t)operand, 0, 0)
-                      : sub_reg(reg_d, reg_n, (uint8_t)operand, 0, 0);
+        ins = op == IR_ADD
+                  ? add_reg(reg_d, reg_n, (uint8_t)opnd, 0, 0)
+                  : sub_reg(reg_d, reg_n, (uint8_t)opnd, 0, 0);
     }
     else
     {
         return 0;
     }
 
-    *instruction = (uint32_t)encoded;
+    *ins_word = (uint32_t)ins;
     return 1;
 }
 
