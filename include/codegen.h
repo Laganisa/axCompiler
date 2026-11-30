@@ -49,4 +49,7 @@ int codegen_add_sub(
 
 check_Gen codegen(ir *ir_arr, char *out_name);
 
+/* Writes an ELF64 AArch64 image and returns its size, or 0 on failure. */
+uint32_t codegen_insert(uint8_t *image, uint32_t image_capacity);
+
 #endif
