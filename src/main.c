@@ -5,6 +5,9 @@
 
 #include "lexer.h"
 #include "memory.h"
+#include "parser.h"
+#include "ir.h"
+#include "codegen.h"
 
 static uint8_t proc_src_line(
     token *token_arr,
@@ -37,7 +40,7 @@ static int32_t create_test_src(void)
     write(
         src_writer_fd,
         "%s",
-        "int32 main(){return 0d0;}");
+        "int32 main() {return 0d42;}");
 
     file_close(src_writer_fd);
 
@@ -57,6 +60,8 @@ static int32_t create_test_src(void)
 
 void compiler_main(char *compil_file_name)
 {
+    (void)compil_file_name;
+
     write(
         STDIO,
         "%s",
@@ -239,5 +244,65 @@ void compiler_main(char *compil_file_name)
         }
 
         write(STDIO, "%s", error_message_p);
+        return;
     }
+
+    ast_node node_arr[MAX_PARSER_BUF];
+    axlib_memset(node_arr, 0, sizeof(node_arr));
+
+    check_Parser psr_result = parser(
+        node_arr,
+        token_arr,
+        token_cnt);
+    if (psr_result.error_code != PARSER_OK)
+    {
+        write(STDIO, "%s", "compiler error: parser failed, code ");
+        write(STDIO, "%u", (uint32_t)psr_result.error_code);
+        write(STDIO, "%s", "\n");
+        return;
+    }
+
+    write(STDIO, "%s", "parser ok, AST nodes: ");
+    write(STDIO, "%u", (uint32_t)psr_result.node_pos);
+    write(STDIO, "%s", "\n");
+
+    check_Ir ir_result = ir_gen(
+        node_arr,
+        psr_result.node_pos);
+    if (ir_result.error_code != IR_OK)
+    {
+        write(STDIO, "%s", "compiler error: IR generation failed, code ");
+        write(STDIO, "%u", (uint32_t)ir_result.error_code);
+        write(STDIO, "%s", "\n");
+        return;
+    }
+
+    write(STDIO, "%s", "IR generation ok, instructions: ");
+    write(STDIO, "%u", (uint32_t)ir_result.ir_count);
+    write(STDIO, "%s", "\n");
+
+    check_Gen gen_result = codegen(global_ir_arr, 0);
+    if (gen_result.error_code != CODEGEN_OK)
+    {
+        write(STDIO, "%s", "compiler error: code generation failed, code ");
+        write(STDIO, "%u", (uint32_t)gen_result.error_code);
+        write(STDIO, "%s", "\n");
+        return;
+    }
+
+#if DEBUG_GEN_FLAG == 1
+    // 디버깅 설정이 켜져 있을 때 생성된 AArch64 명령어를 순서대로 출력한다.
+    write(STDIO, "%s", "code generation ok, AArch64 words: ");
+    write(STDIO, "%u", global_codegen_count);
+    write(STDIO, "%s", "\n");
+
+    for (uint32_t word_pos = 0; word_pos < global_codegen_count; word_pos++)
+    {
+        write(STDIO, "%u", word_pos);
+        write(STDIO, "%s", ": 0x");
+        write(STDIO, "%x", global_codegen_buffer[word_pos]);
+        write(STDIO, "%s", "\n");
+    }
+
+#endif
 }
