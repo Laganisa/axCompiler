@@ -22,15 +22,45 @@ static uint8_t proc_src_line(
         *token_cnt_p);
     *token_cnt_p = lxr_result.lxr_past_token_cnt;
 
+    if (lxr_result.lxr_error_code != LEXER_OK)
+    {
+        write(STDIO, "%s", "error code ");
+        write(STDIO, "%u", (uint32_t)lxr_result.lxr_error_code);
+        write(STDIO, "%s", ", source: ");
+        write(STDIO, "%s", (const char *)src_line);
+        write(STDIO, "%s", "\n");
+    }
+
     return lxr_result.lxr_error_code == LEXER_OK;
+}
+
+static uint8_t proc_src_line_with_debug(
+    token *token_arr,
+    uint16_t *token_cnt_p,
+    const int8_t src_line[64],
+    uint16_t src_line_num,
+    uint8_t *call_cnt_p)
+{
+    (*call_cnt_p)++;
+    write(STDIO, "%s", "BEFORE proc_src_line #");
+    write(STDIO, "%u", (uint32_t)*call_cnt_p);
+    write(STDIO, "%s", ": ");
+    write(STDIO, "%s", (const char *)src_line);
+    write(STDIO, "%s", "\n");
+
+    return proc_src_line(
+        token_arr,
+        token_cnt_p,
+        src_line,
+        src_line_num);
 }
 
 static int32_t create_test_src(void)
 {
     // 파일을 생성하고
-    file_create("test", "0777", 4096);
+    file_create("test1", "0777", 4096);
 
-    int32_t src_writer_fd = file_open("test", 'u', 0);
+    int32_t src_writer_fd = file_open("test1", 'u', 0);
 
     if (src_writer_fd < 0)
     {
@@ -40,11 +70,11 @@ static int32_t create_test_src(void)
     write(
         src_writer_fd,
         "%s",
-        "int32 main() {return 0d42;}");
+        "int32 main(){int32 i = 0d0; \n while (i < 0d5) {i = i + 0d1;} return i;}");
 
     file_close(src_writer_fd);
 
-    int32_t src_file_fd = file_open("test", 'r', 0);
+    int32_t src_file_fd = file_open("test1", 'r', 0);
 
     if (src_file_fd < 0)
     {
@@ -58,7 +88,7 @@ static int32_t create_test_src(void)
     return src_file_fd;
 }
 
-void compiler_main(char *compil_file_name)
+int32_t compiler_main(char *compil_file_name)
 {
     (void)compil_file_name;
 
@@ -75,7 +105,7 @@ void compiler_main(char *compil_file_name)
             STDIO,
             "%s",
             "compiler error: src file open failed\n");
-        return;
+        return 0;
     }
 
     uint8_t has_error = 0;
@@ -90,16 +120,39 @@ void compiler_main(char *compil_file_name)
     uint16_t src_line_num = 0;
     uint16_t src_line_len = 0;
     uint8_t skip_line_feed = 0;
+    uint8_t proc_src_line_call_cnt = 0;
+    uint32_t src_read_offset = 0;
     int8_t src_line_buf[64] = {0};
-    int8_t src_chunk[64];
+    int8_t src_chunk[64] = {0};
 
     while (has_error == 0 && is_eof == 0)
     {
+
+        write(STDIO, "%s", "AAAA READ OFFSET : ");
+        write(STDIO, "%u", src_read_offset);
+        write(STDIO, "%s", "\n");
+
         int32_t read_result = axlib_read(
             src_file_fd,
             src_chunk,
             sizeof(src_chunk),
-            0);
+            src_read_offset);
+
+        write(0, "%s", "src_chunk : ");
+        write(0, "%s", src_chunk);
+        write(0, "%s", "\n");
+
+        write(STDIO, "%s", "READ RESULT : ");
+        write(STDIO, "%d", read_result);
+        write(STDIO, "%s", "\n");
+
+        write(STDIO, "%s", "READ OFFSET : ");
+        write(STDIO, "%u", src_read_offset);
+        write(STDIO, "%s", "\n");
+
+        write(STDIO, "%s", "CHUNK SIZE : ");
+        write(STDIO, "%u", sizeof(src_chunk));
+        write(STDIO, "%s", "\n");
 
         if (read_result < 0)
         {
@@ -117,14 +170,24 @@ void compiler_main(char *compil_file_name)
                 {
                     has_error = 1;
                 }
-                else if (!proc_src_line(
-                             token_arr,
-                             &token_cnt,
-                             src_line_buf,
-                             src_line_num))
+                else
                 {
-                    has_error = 1;
-                    is_lexer_error = 1;
+                    uint8_t line_ok = proc_src_line_with_debug(
+                        token_arr,
+                        &token_cnt,
+                        src_line_buf,
+                        src_line_num,
+                        &proc_src_line_call_cnt);
+                    if (proc_src_line_call_cnt >= 3)
+                    {
+                        file_close(src_file_fd);
+                        return 1;
+                    }
+                    if (!line_ok)
+                    {
+                        has_error = 1;
+                        is_lexer_error = 1;
+                    }
                 }
             }
             break;
@@ -136,6 +199,12 @@ void compiler_main(char *compil_file_name)
             is_input_error = 1;
             break;
         }
+
+        src_read_offset += (uint32_t)read_result;
+
+        write(STDIO, "%s", "READ OFFSET AFTR: ");
+        write(STDIO, "%u", src_read_offset);
+        write(STDIO, "%s", "\n");
 
         for (int32_t chunk_index = 0;
              chunk_index < read_result;
@@ -154,14 +223,25 @@ void compiler_main(char *compil_file_name)
                     {
                         has_error = 1;
                     }
-                    else if (!proc_src_line(
-                                 token_arr,
-                                 &token_cnt,
-                                 src_line_buf,
-                                 src_line_num))
+                    else
                     {
-                        has_error = 1;
-                        is_lexer_error = 1;
+                        uint8_t line_ok = proc_src_line_with_debug(
+                            token_arr,
+                            &token_cnt,
+                            src_line_buf,
+                            src_line_num,
+                            &proc_src_line_call_cnt);
+
+                        if (proc_src_line_call_cnt >= 3)
+                        {
+                            file_close(src_file_fd);
+                            return 1;
+                        }
+                        if (!line_ok)
+                        {
+                            has_error = 1;
+                            is_lexer_error = 1;
+                        }
                     }
                 }
                 break;
@@ -185,11 +265,21 @@ void compiler_main(char *compil_file_name)
                     break;
                 }
 
-                if (!proc_src_line(
-                        token_arr,
-                        &token_cnt,
-                        src_line_buf,
-                        src_line_num))
+                write(0, "%s", "this ##\n");
+
+                uint8_t line_ok = proc_src_line_with_debug(
+                    token_arr,
+                    &token_cnt,
+                    src_line_buf,
+                    src_line_num,
+                    &proc_src_line_call_cnt);
+
+                if (proc_src_line_call_cnt >= 3)
+                {
+                    file_close(src_file_fd);
+                    return 1;
+                }
+                if (!line_ok)
                 {
                     has_error = 1;
                     is_lexer_error = 1;
@@ -244,7 +334,7 @@ void compiler_main(char *compil_file_name)
         }
 
         write(STDIO, "%s", error_message_p);
-        return;
+        return 0;
     }
 
     ast_node node_arr[MAX_PARSER_BUF];
@@ -259,7 +349,7 @@ void compiler_main(char *compil_file_name)
         write(STDIO, "%s", "compiler error: parser failed, code ");
         write(STDIO, "%u", (uint32_t)psr_result.error_code);
         write(STDIO, "%s", "\n");
-        return;
+        return 0;
     }
 
     write(STDIO, "%s", "parser ok, AST nodes: ");
@@ -274,7 +364,7 @@ void compiler_main(char *compil_file_name)
         write(STDIO, "%s", "compiler error: IR generation failed, code ");
         write(STDIO, "%u", (uint32_t)ir_result.error_code);
         write(STDIO, "%s", "\n");
-        return;
+        return 0;
     }
 
     write(STDIO, "%s", "IR generation ok, instructions: ");
@@ -287,7 +377,7 @@ void compiler_main(char *compil_file_name)
         write(STDIO, "%s", "compiler error: code generation failed, code ");
         write(STDIO, "%u", (uint32_t)gen_result.error_code);
         write(STDIO, "%s", "\n");
-        return;
+        return 0;
     }
 
 #if DEBUG_GEN_FLAG == 1
@@ -305,4 +395,6 @@ void compiler_main(char *compil_file_name)
     }
 
 #endif
+
+    return 0;
 }

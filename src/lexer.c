@@ -61,7 +61,8 @@ check_Lexer lexer(
     uint16_t lxr_src_line_num,
     uint16_t lexer_token_cnt)
 {
-    write(0, "%s", "enter lexer\n");
+
+    // write(0, "%s", "enter lexer\n");
 
     check_Lexer lxr_op_result = {0};
     lxr_op_result.lxr_error_code = LEXER_OK;
@@ -467,6 +468,6 @@ check_Lexer lexer(
     lexer_token_arr[lexer_token_cnt] = lexer_end_token;
     lxr_op_result.lxr_past_token_cnt = lexer_token_cnt;
 
-    write(0, "%s", "exit lexer\n");
+    // write(0, "%s", "exit lexer\n");
     return lxr_op_result;
 }
