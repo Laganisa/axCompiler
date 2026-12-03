@@ -1,112 +1,340 @@
 #include "main.h"
 #include "defs.h"
 #include "call.h"
+#include "err_msg.h"
 
 #include "lexer.h"
-#include "parser.h"
-#include "symbol.h"
-#include "ir.h"
-#include "string.h"
 #include "memory.h"
+#include "parser.h"
+#include "ir.h"
+#include "codegen.h"
+#include "string.h"
 
-static void foo(void)
+#define ELF_IMAGE_HEADER_SIZE (64 + 56)
+#define ELF_IMAGE_MAX_SIZE \
+    (ELF_IMAGE_HEADER_SIZE + MAX_CODEGEN_SIZE * sizeof(uint32_t))
+
+static uint8_t elf_image[ELF_IMAGE_MAX_SIZE];
+
+#if DEBUG_GEN_FLAG
+static void debug_print_generated_code(void)
 {
-    file_creat("test", "0777", 4096);
+    write(STDIO, "%s", "Generated AArch64 machine code:\n");
+    for (uint32_t i = 0; i < global_codegen_count; i++)
+    {
+        write(STDIO, "%s", "0x");
+        write(STDIO, "%x", global_codegen_buffer[i]);
+        write(STDIO, "%s", "\n");
+    }
+}
+#endif
+
+static uint8_t proc_src_line(
+    token *token_arr,
+    uint16_t *token_cnt_p,
+    const int8_t src_line[64],
+    uint16_t src_line_num)
+{
+    check_Lexer lxr_result = lexer(
+        token_arr,
+        src_line,
+        src_line_num,
+        *token_cnt_p);
+    *token_cnt_p = lxr_result.lxr_past_token_cnt;
+
+    if (lxr_result.lxr_error_code != LEXER_OK)
+    {
+        lxr_err(lxr_result.lxr_error_code, src_line);
+    }
+
+    return lxr_result.lxr_error_code == LEXER_OK;
 }
 
-void compiler_main(void)
+int32_t main(int32_t argc, char **argv)
 {
-    write(STDIO, (const int8_t *)"%s", (const int64_t *)"compiler enter\n");
+    if (argc < 2 || argv == 0 || argv[1] == 0)
+    {
+        compiler_err(COMPILER_ERR_SOURCE_NAME_MISSING);
+        return 0;
+    }
 
-    // foo 함수를 실행해서 컴파일할 파일을 생성
-    foo();
+    char *compil_file_name = argv[1];
 
-    uint8_t sign_error = 0;
+    int32_t src_file_fd = file_open(compil_file_name, 'r', 0);
+
+    if (src_file_fd < 0)
+    {
+        compiler_err(COMPILER_ERR_SOURCE_OPEN_FAILED);
+        return 0;
+    }
+
+    uint8_t has_error = 0;
     uint8_t is_eof = 0;
-    uint8_t input_error = 0;
+    uint8_t is_input_error = 0;
+    uint8_t is_lexer_error = 0;
 
-    // 토큰을 저장하는 배열
     token token_arr[MAX_TOKEN_ARR];
     axlib_memset(token_arr, 0, sizeof(token_arr));
 
-    uint16_t now_token = 0;
+    uint16_t token_cnt = 0;
+    uint16_t src_line_num = 0;
+    uint16_t src_line_len = 0;
+    uint8_t skip_line_feed = 0;
+    uint32_t src_read_offset = 0;
+    int8_t src_line_buf[64] = {0};
+    int8_t src_chunk[64] = {0};
 
-    for (int i = 0; i < MAX_SOURCE_LINE; i++)
+    while (has_error == 0 && is_eof == 0)
     {
-        int8_t line[65];
-        axlib_memset(line, 0, sizeof(line));
+        int32_t read_result = axlib_read(
+            src_file_fd,
+            src_chunk,
+            sizeof(src_chunk),
+            src_read_offset);
 
-        long read_status = read(STDIO, (char *)line, sizeof(line));
-        if (read_status == 0)
+        if (read_result < 0)
+        {
+            has_error = 1;
+            is_input_error = 1;
+            break;
+        }
+        if (read_result == 0)
         {
             is_eof = 1;
+
+            if (src_line_len != 0)
+            {
+                if (src_line_num >= MAX_SOURCE_LINE)
+                {
+                    has_error = 1;
+                }
+                else
+                {
+                    uint8_t line_ok = proc_src_line(
+                        token_arr,
+                        &token_cnt,
+                        src_line_buf,
+                        src_line_num);
+                    if (!line_ok)
+                    {
+                        has_error = 1;
+                        is_lexer_error = 1;
+                    }
+                }
+            }
             break;
         }
-        if (read_status < 0)
+
+        if (read_result > (int32_t)sizeof(src_chunk))
         {
-            sign_error = 1;
-            input_error = 1;
+            has_error = 1;
+            is_input_error = 1;
             break;
         }
 
-        if (axlib_strlen((const char *)line) > 63)
+        src_read_offset += (uint32_t)read_result;
+
+        for (int32_t chunk_index = 0;
+             chunk_index < read_result;
+             chunk_index++)
         {
-            sign_error = 1;
-            break;
-        }
+            int8_t src_char =
+                src_chunk[chunk_index];
 
-        check_L receive_L;
+            // 파일 공간의 끝은 0으로 채워지므로 이를 입력 종료로 처리
+            if (src_char == '\0' || src_char == '@')
+            {
+                is_eof = 1;
+                if (src_line_len != 0)
+                {
+                    if (src_line_num >= MAX_SOURCE_LINE)
+                    {
+                        has_error = 1;
+                    }
+                    else
+                    {
+                        uint8_t line_ok = proc_src_line(
+                            token_arr,
+                            &token_cnt,
+                            src_line_buf,
+                            src_line_num);
+                        if (!line_ok)
+                        {
+                            has_error = 1;
+                            is_lexer_error = 1;
+                        }
+                    }
+                }
+                break;
+            }
 
-        receive_L = lexer(token_arr, line, i, now_token);
-        now_token = receive_L.past_token;
+            if (skip_line_feed != 0)
+            {
+                skip_line_feed = 0;
+                if (src_char == '\n')
+                {
+                    continue;
+                }
+            }
 
-        /*
-            만약 함수 종료 시그널이 들어오지 않았으면
-            파셔을 작동시키기로
-            ! 수정하기
-        */
-        if (1)
-        {
-            // 배열 초기화
-            // 추상 구문 트리의 노드들을 담은 배열
-            ast_node node_arr[MAX_TOKEN_ARR];
-            axlib_memset(node_arr, 0, sizeof(node_arr));
+            if (src_char == '\r' ||
+                src_char == '\n')
+            {
+                if (src_line_num >= MAX_SOURCE_LINE)
+                {
+                    has_error = 1;
+                    break;
+                }
 
-            // 추상구문트리 만들기
-            check_P receive_P;
-            // 심볼 분석하기
+                uint8_t line_ok = proc_src_line(
+                    token_arr,
+                    &token_cnt,
+                    src_line_buf,
+                    src_line_num);
+                if (!line_ok)
+                {
+                    has_error = 1;
+                    is_lexer_error = 1;
+                    break;
+                }
 
-            // 코드젠 함수 부르기
+                src_line_num++;
+                src_line_len = 0;
+
+                axlib_memset(
+                    src_line_buf,
+                    0,
+                    sizeof(src_line_buf));
+                skip_line_feed = src_char == '\r';
+                continue;
+            }
+
+            if (src_line_len >= 63)
+            {
+                write(STDIO, "%s", "LIMIT REACHED\n");
+                write(STDIO, "%d", src_line_len);
+
+                has_error = 1;
+                break;
+            }
+
+            src_line_buf[src_line_len] =
+                src_char;
+            src_line_len++;
         }
     }
 
-    if (is_eof == 0 && sign_error == 0)
-    {
-        int8_t extra_line[2];
-        axlib_memset(extra_line, 0, sizeof(extra_line));
-        long read_status = read(STDIO, (char *)extra_line, sizeof(extra_line));
-        if (read_status == 0)
-        {
-            is_eof = 1;
-        }
-        else
-        {
-            sign_error = 1;
-            input_error = read_status < 0;
-        }
-    }
+    file_close(src_file_fd);
 
     if (is_eof == 0)
     {
-        sign_error = 1;
+        has_error = 1;
     }
 
-    // 수정하기
-    if (sign_error != 0)
+    // 만약에 에러가 나왔다면
+    if (has_error != 0)
     {
-        const int8_t *message = input_error != 0
-                                    ? (const int8_t *)"compiler error: source read failed\n"
-                                    : (const int8_t *)"compiler error: source line or file limit exceeded\n";
-        write(STDIO, (const int8_t *)"%s", (const int64_t *)message);
+        // 기본 메시지
+        uint8_t error_code = COMPILER_ERR_SOURCE_LIMIT_EXCEEDED;
+
+        // 만약에 입력 에러가 나왔다면
+        if (is_input_error != 0)
+        {
+            error_code = COMPILER_ERR_SOURCE_READ_FAILED;
+        }
+        // 만약에 렉서 에러가 났다면
+        else if (is_lexer_error != 0)
+        {
+            error_code = COMPILER_ERR_INVALID_SOURCE_TOKEN;
+        }
+
+        compiler_err(error_code);
+        return 0;
     }
+
+    ast_node node_arr[MAX_PARSER_BUF];
+    axlib_memset(node_arr, 0, sizeof(node_arr));
+
+    check_Parser psr_result = parser(
+        node_arr,
+        token_arr,
+        token_cnt);
+    if (psr_result.error_code != PARSER_OK)
+    {
+        psr_err(psr_result.error_code);
+        return 0;
+    }
+
+    write(STDIO, "%s", "parser ok, AST nodes: ");
+    write(STDIO, "%u", (uint32_t)psr_result.node_pos);
+    write(STDIO, "%s", "\n");
+
+    check_Ir ir_result = ir_gen(
+        node_arr,
+        psr_result.node_pos);
+    if (ir_result.error_code != IR_OK)
+    {
+        ir_err(ir_result.error_code);
+        return 0;
+    }
+
+    write(STDIO, "%s", "IR generation ok, instructions: ");
+    write(STDIO, "%u", (uint32_t)ir_result.ir_count);
+    write(STDIO, "%s", "\n");
+
+    check_Gen gen_result = codegen(global_ir_arr, 0);
+    if (gen_result.error_code != CODEGEN_OK)
+    {
+        cg_err(gen_result.error_code);
+        return 0;
+    }
+
+#if DEBUG_GEN_FLAG
+    debug_print_generated_code();
+#endif
+
+    uint32_t elf_size = codegen_insert(
+        elf_image,
+        sizeof(elf_image));
+    if (elf_size == 0)
+    {
+        compiler_err(COMPILER_ERR_ELF_GENERATION_FAILED);
+        return 0;
+    }
+
+    uint32_t source_name_len = (uint32_t)axlib_strlen(compil_file_name);
+    char elf_file_name[256];
+    if (source_name_len + 4 >= sizeof(elf_file_name))
+    {
+        compiler_err(COMPILER_ERR_OUTPUT_FILE_NAME_TOO_LONG);
+        return 0;
+    }
+
+    for (uint32_t i = 0; i < source_name_len; i++)
+    {
+        elf_file_name[i] = compil_file_name[i];
+    }
+    elf_file_name[source_name_len] = '.';
+    elf_file_name[source_name_len + 1] = 'e';
+    elf_file_name[source_name_len + 2] = 'l';
+    elf_file_name[source_name_len + 3] = 'f';
+    elf_file_name[source_name_len + 4] = '\0';
+
+    file_create(elf_file_name, "0777", elf_size);
+    int32_t elf_file_fd = file_open(elf_file_name, 'w', 0);
+    if (elf_file_fd < 0)
+    {
+        compiler_err(COMPILER_ERR_ELF_FILE_OPEN_FAILED);
+        return 0;
+    }
+
+    long write_result = axlib_write(elf_file_fd, elf_image, elf_size);
+    file_close(elf_file_fd);
+    if (write_result != (long)elf_size)
+    {
+        compiler_err(COMPILER_ERR_ELF_FILE_WRITE_FAILED);
+        return 0;
+    }
+
+    return 0;
 }
