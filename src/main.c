@@ -16,6 +16,19 @@
 
 static uint8_t elf_image[ELF_IMAGE_MAX_SIZE];
 
+#if DEBUG_GEN_FLAG
+static void debug_print_generated_code(void)
+{
+    write(STDIO, "%s", "Generated AArch64 machine code:\n");
+    for (uint32_t i = 0; i < global_codegen_count; i++)
+    {
+        write(STDIO, "%s", "0x");
+        write(STDIO, "%x", global_codegen_buffer[i]);
+        write(STDIO, "%s", "\n");
+    }
+}
+#endif
+
 static uint8_t proc_src_line(
     token *token_arr,
     uint16_t *token_cnt_p,
@@ -275,6 +288,10 @@ int32_t main(int32_t argc, char **argv)
         cg_err(gen_result.error_code);
         return 0;
     }
+
+#if DEBUG_GEN_FLAG
+    debug_print_generated_code();
+#endif
 
     uint32_t elf_size = codegen_insert(
         elf_image,

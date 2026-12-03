@@ -599,7 +599,7 @@ static int emit_compare(ir *ins)
     return ok;
 }
 
-/* 반환값을 AArch64 ABI의 x0에 두고 RET 명령을 생성한다. */
+/* 반환값을 x0에 두고 프로세스 종료 syscall을 실행한다. */
 static int emit_return(reg_op src)
 {
     if (src.type != IR_NULL_TYPE)
@@ -627,7 +627,14 @@ static int emit_return(reg_op src)
             }
         }
     }
-    return emit_word(0xD65F03C0u);
+
+    uint32_t set_exit_syscall =
+        0xD2800000u |
+        ((uint32_t)axLIB_SYS_EXIT << 5) |
+        8u;
+    return emit_word(set_exit_syscall) &&
+           emit_word(0xD4000001u) &&
+           emit_word(0x14000000u);
 }
 
 /* IR opcode에 알맞은 명령어 생성 함수로 전달한다. */
