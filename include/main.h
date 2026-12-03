@@ -5,6 +5,6 @@
 
 #define STDOUT_FD 1
 
-int32_t compiler_main(char *compil_file_name);
+int32_t main(int32_t argc, char **argv);
 
 #endif
