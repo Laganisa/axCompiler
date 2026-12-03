@@ -1,6 +1,7 @@
 #include "main.h"
 #include "defs.h"
 #include "call.h"
+#include "err_msg.h"
 
 #include "lexer.h"
 #include "memory.h"
@@ -30,11 +31,7 @@ static uint8_t proc_src_line(
 
     if (lxr_result.lxr_error_code != LEXER_OK)
     {
-        write(STDIO, "%s", "error code ");
-        write(STDIO, "%u", (uint32_t)lxr_result.lxr_error_code);
-        write(STDIO, "%s", ", source: ");
-        write(STDIO, "%s", (const char *)src_line);
-        write(STDIO, "%s", "\n");
+        lxr_err(lxr_result.lxr_error_code, src_line);
     }
 
     return lxr_result.lxr_error_code == LEXER_OK;
@@ -44,7 +41,7 @@ int32_t main(int32_t argc, char **argv)
 {
     if (argc < 2 || argv == 0 || argv[1] == 0)
     {
-        write(STDIO, "%s", "compiler error: source file name is missing\n");
+        compiler_err(COMPILER_ERR_SOURCE_NAME_MISSING);
         return 0;
     }
 
@@ -54,10 +51,7 @@ int32_t main(int32_t argc, char **argv)
 
     if (src_file_fd < 0)
     {
-        write(
-            STDIO,
-            "%s",
-            "compiler error: src file open failed\n");
+        compiler_err(COMPILER_ERR_SOURCE_OPEN_FAILED);
         return 0;
     }
 
@@ -135,7 +129,7 @@ int32_t main(int32_t argc, char **argv)
                 src_chunk[chunk_index];
 
             // 파일 공간의 끝은 0으로 채워지므로 이를 입력 종료로 처리
-            if (src_char == '\0')
+            if (src_char == '\0' || src_char == '@')
             {
                 is_eof = 1;
                 if (src_line_len != 0)
@@ -204,9 +198,13 @@ int32_t main(int32_t argc, char **argv)
 
             if (src_line_len >= 63)
             {
+                write(STDIO, "%s", "LIMIT REACHED\n");
+                write(STDIO, "%d", src_line_len);
+
                 has_error = 1;
                 break;
             }
+
             src_line_buf[src_line_len] =
                 src_char;
             src_line_len++;
@@ -224,21 +222,20 @@ int32_t main(int32_t argc, char **argv)
     if (has_error != 0)
     {
         // 기본 메시지
-        const char *error_message_p =
-            "compiler error: src line or file limit exceeded\n";
+        uint8_t error_code = COMPILER_ERR_SOURCE_LIMIT_EXCEEDED;
 
         // 만약에 입력 에러가 나왔다면
         if (is_input_error != 0)
         {
-            error_message_p = "compiler error: src read failed\n";
+            error_code = COMPILER_ERR_SOURCE_READ_FAILED;
         }
         // 만약에 렉서 에러가 났다면
         else if (is_lexer_error != 0)
         {
-            error_message_p = "compiler error: invalid src token\n";
+            error_code = COMPILER_ERR_INVALID_SOURCE_TOKEN;
         }
 
-        write(STDIO, "%s", error_message_p);
+        compiler_err(error_code);
         return 0;
     }
 
@@ -251,9 +248,7 @@ int32_t main(int32_t argc, char **argv)
         token_cnt);
     if (psr_result.error_code != PARSER_OK)
     {
-        write(STDIO, "%s", "compiler error: parser failed, code ");
-        write(STDIO, "%u", (uint32_t)psr_result.error_code);
-        write(STDIO, "%s", "\n");
+        psr_err(psr_result.error_code);
         return 0;
     }
 
@@ -266,9 +261,7 @@ int32_t main(int32_t argc, char **argv)
         psr_result.node_pos);
     if (ir_result.error_code != IR_OK)
     {
-        write(STDIO, "%s", "compiler error: IR generation failed, code ");
-        write(STDIO, "%u", (uint32_t)ir_result.error_code);
-        write(STDIO, "%s", "\n");
+        ir_err(ir_result.error_code);
         return 0;
     }
 
@@ -279,9 +272,7 @@ int32_t main(int32_t argc, char **argv)
     check_Gen gen_result = codegen(global_ir_arr, 0);
     if (gen_result.error_code != CODEGEN_OK)
     {
-        write(STDIO, "%s", "compiler error: code generation failed, code ");
-        write(STDIO, "%u", (uint32_t)gen_result.error_code);
-        write(STDIO, "%s", "\n");
+        cg_err(gen_result.error_code);
         return 0;
     }
 
@@ -290,7 +281,7 @@ int32_t main(int32_t argc, char **argv)
         sizeof(elf_image));
     if (elf_size == 0)
     {
-        write(STDIO, "%s", "compiler error: ELF generation failed\n");
+        compiler_err(COMPILER_ERR_ELF_GENERATION_FAILED);
         return 0;
     }
 
@@ -298,7 +289,7 @@ int32_t main(int32_t argc, char **argv)
     char elf_file_name[256];
     if (source_name_len + 4 >= sizeof(elf_file_name))
     {
-        write(STDIO, "%s", "compiler error: output file name is too long\n");
+        compiler_err(COMPILER_ERR_OUTPUT_FILE_NAME_TOO_LONG);
         return 0;
     }
 
@@ -316,7 +307,7 @@ int32_t main(int32_t argc, char **argv)
     int32_t elf_file_fd = file_open(elf_file_name, 'w', 0);
     if (elf_file_fd < 0)
     {
-        write(STDIO, "%s", "compiler error: ELF file open failed\n");
+        compiler_err(COMPILER_ERR_ELF_FILE_OPEN_FAILED);
         return 0;
     }
 
@@ -324,7 +315,7 @@ int32_t main(int32_t argc, char **argv)
     file_close(elf_file_fd);
     if (write_result != (long)elf_size)
     {
-        write(STDIO, "%s", "compiler error: ELF file write failed\n");
+        compiler_err(COMPILER_ERR_ELF_FILE_WRITE_FAILED);
         return 0;
     }
 
