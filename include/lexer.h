@@ -15,7 +15,8 @@ typedef struct check_Lexer
 
 check_Lexer lexer(
     token *lxr_token_arr,
-    const int8_t lexer_src_line[64],
+    const int8_t *lexer_src_line,
+    uint32_t lexer_src_line_len,
     uint16_t lxr_src_line_num,
     uint16_t lxr_token_cnt);
 

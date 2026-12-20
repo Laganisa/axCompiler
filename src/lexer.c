@@ -57,7 +57,8 @@ static uint8_t lexer_is_hex_digit(int8_t lxr_src_char)
 */
 check_Lexer lexer(
     token *lexer_token_arr,
-    const int8_t lxr_src_line[64],
+    const int8_t *lxr_src_line,
+    uint32_t lxr_src_line_len,
     uint16_t lxr_src_line_num,
     uint16_t lexer_token_cnt)
 {
@@ -78,15 +79,15 @@ check_Lexer lexer(
         return lxr_op_result;
     }
 
-    uint16_t lxr_src_index = 0;
+    uint32_t lxr_src_index = 0;
 
     // 어휘 분석 시작
-    while (lxr_src_index < 64 &&
+    while (lxr_src_index < lxr_src_line_len &&
            lxr_src_line[lxr_src_index] != '\0')
     {
         int8_t lxr_src_char = lxr_src_line[lxr_src_index];
         token lxr_curr_token = {0};
-        lxr_curr_token.token_src_column = (uint8_t)lxr_src_index;
+        lxr_curr_token.token_src_column = lxr_src_index;
         lxr_curr_token.token_src_line = lxr_src_line_num;
 
         // 넘김의 어휘 분석
@@ -103,7 +104,7 @@ check_Lexer lexer(
             uint8_t lexer_identifier_name_len = 0;
             lxr_curr_token.token_type = VAL_TOKEN;
 
-            while (lxr_src_index < 64 &&
+            while (lxr_src_index < lxr_src_line_len &&
                    lexer_identifier_name_len <
                        sizeof(lxr_curr_token.token_value_data.token_name) - 1 &&
                    (lxr_src_line[lxr_src_index] == '_' ||
@@ -116,7 +117,7 @@ check_Lexer lexer(
                 lxr_src_index++;
             }
 
-            if (lxr_src_index < 64 &&
+            if (lxr_src_index < lxr_src_line_len &&
                 (lxr_src_line[lxr_src_index] == '_' ||
                  is_letter(lxr_src_line[lxr_src_index]) ||
                  is_dec_number(lxr_src_line[lxr_src_index])))
@@ -160,7 +161,7 @@ check_Lexer lexer(
 
             // ! 이거 if 문으로 바꾸기
             int8_t lexer_num_prefix =
-                lxr_src_index < 64
+                lxr_src_index < lxr_src_line_len
                     ? lxr_src_line[lxr_src_index]
                     : '\0';
 
@@ -195,7 +196,7 @@ check_Lexer lexer(
             }
 
             lxr_src_index++;
-            while (lxr_src_index < 64 &&
+            while (lxr_src_index < lxr_src_line_len &&
                    lxr_src_line[lxr_src_index] != '\0')
             {
                 lxr_src_char =
@@ -235,7 +236,7 @@ check_Lexer lexer(
                 lxr_op_result.lxr_error_code = NUMBER_VOID_ERROR;
                 break;
             }
-            if (lxr_src_index < 64 &&
+            if (lxr_src_index < lxr_src_line_len &&
                 (is_letter(lxr_src_line[lxr_src_index]) ||
                  is_dec_number(lxr_src_line[lxr_src_index]) ||
                  lxr_src_line[lxr_src_index] == '_'))
@@ -262,7 +263,7 @@ check_Lexer lexer(
         if (lxr_src_char == '/')
         {
             lxr_src_index++;
-            if (lxr_src_index < 64 &&
+            if (lxr_src_index < lxr_src_line_len &&
                 lxr_src_line[lxr_src_index] == '/')
             {
                 break;
@@ -276,7 +277,7 @@ check_Lexer lexer(
             uint8_t lexer_literal_string_len = 0;
             lxr_src_index++;
 
-            while (lxr_src_index < 64 &&
+            while (lxr_src_index < lxr_src_line_len &&
                    lxr_src_line[lxr_src_index] != '\0' &&
                    lxr_src_line[lxr_src_index] != '"' &&
                    lxr_src_line[lxr_src_index] != '\n' &&
@@ -298,7 +299,7 @@ check_Lexer lexer(
             {
                 break;
             }
-            if (lxr_src_index >= 64 ||
+            if (lxr_src_index >= lxr_src_line_len ||
                 lxr_src_line[lxr_src_index] != '"')
             {
                 lxr_op_result.lxr_error_code = STRING_MAKE_ERROR;
@@ -326,7 +327,7 @@ check_Lexer lexer(
 
             // 비교 연산자의 어휘 분석
             case '!':
-                if (lxr_src_index + 1 < 64 &&
+                if (lxr_src_index + 1 < lxr_src_line_len &&
                     lxr_src_line[lxr_src_index + 1] == '=')
                 {
                     lxr_curr_token.token_type = NOT_EQUAL_TOKEN;
@@ -338,7 +339,7 @@ check_Lexer lexer(
                 }
                 break;
             case '=':
-                if (lxr_src_index + 1 < 64 &&
+                if (lxr_src_index + 1 < lxr_src_line_len &&
                     lxr_src_line[lxr_src_index + 1] == '=')
                 {
                     lxr_curr_token.token_type = EQUAL_TOKEN;
@@ -350,7 +351,7 @@ check_Lexer lexer(
                 }
                 break;
             case '<':
-                if (lxr_src_index + 1 < 64 &&
+                if (lxr_src_index + 1 < lxr_src_line_len &&
                     lxr_src_line[lxr_src_index + 1] == '=')
                 {
                     lxr_curr_token.token_type = LESS_EQUAL_TOKEN;
@@ -362,7 +363,7 @@ check_Lexer lexer(
                 }
                 break;
             case '>':
-                if (lxr_src_index + 1 < 64 &&
+                if (lxr_src_index + 1 < lxr_src_line_len &&
                     lxr_src_line[lxr_src_index + 1] == '=')
                 {
                     lxr_curr_token.token_type = GREATER_EQUAL_TOKEN;
@@ -376,7 +377,7 @@ check_Lexer lexer(
 
             // 논리 및 비트 연산자의 어휘 분석
             case '&':
-                if (lxr_src_index + 1 < 64 &&
+                if (lxr_src_index + 1 < lxr_src_line_len &&
                     lxr_src_line[lxr_src_index + 1] == '&')
                 {
                     lxr_curr_token.token_type = LOGICAL_AND_TOKEN;
@@ -388,7 +389,7 @@ check_Lexer lexer(
                 }
                 break;
             case '|':
-                if (lxr_src_index + 1 < 64 &&
+                if (lxr_src_index + 1 < lxr_src_line_len &&
                     lxr_src_line[lxr_src_index + 1] == '|')
                 {
                     lxr_curr_token.token_type = LOGICAL_OR_TOKEN;

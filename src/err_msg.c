@@ -5,12 +5,29 @@
 #include "err_msg.h"
 #include "call.h"
 
-void lxr_err(uint8_t error_code, const int8_t src_line[64])
+void lxr_err(uint8_t error_code, const int8_t *src_line)
 {
+    char source_context[132];
+    uint32_t i = 0;
+
     write(STDIO, "%s", "error code ");
     write(STDIO, "%u", (uint32_t)error_code);
     write(STDIO, "%s", ", source: ");
-    write(STDIO, "%s", (const char *)src_line);
+
+    while (i < sizeof(source_context) - 4 && src_line[i] != '\0')
+    {
+        source_context[i] = (char)src_line[i];
+        i++;
+    }
+
+    if (src_line[i] != '\0')
+    {
+        source_context[i++] = '.';
+        source_context[i++] = '.';
+        source_context[i++] = '.';
+    }
+    source_context[i] = '\0';
+    write(STDIO, "%s", source_context);
     write(STDIO, "%s", "\n");
 }
 
@@ -65,6 +82,9 @@ void compiler_err(uint8_t error_code)
         break;
     case COMPILER_ERR_ELF_FILE_WRITE_FAILED:
         write(STDIO, "%s", "compiler error: ELF file write failed\n");
+        break;
+    case COMPILER_ERR_SOURCE_LINE_ALLOCATION_FAILED:
+        write(STDIO, "%s", "compiler error: source line buffer allocation failed\n");
         break;
     default:
         write(STDIO, "%s", "compiler error: unknown error\n");

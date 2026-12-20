@@ -8,7 +8,7 @@ typedef struct token
 {
     uint16_t token_type;
 
-    uint8_t token_src_column;
+    uint32_t token_src_column;
     uint32_t token_src_line;
 
     union token_value_data

@@ -16,6 +16,45 @@
 
 static uint8_t elf_image[ELF_IMAGE_MAX_SIZE];
 
+static int8_t *source_line_grow(
+    int8_t *line,
+    uint32_t used_length,
+    uint32_t current_capacity,
+    uint32_t required_capacity,
+    uint32_t *new_capacity)
+{
+    uint32_t capacity = current_capacity == 0 ? 64 : current_capacity;
+
+    while (capacity < required_capacity)
+    {
+        if (capacity > (uint32_t)-1 / 2)
+        {
+            capacity = required_capacity;
+            break;
+        }
+        capacity *= 2;
+    }
+
+    int8_t *grown_line = (int8_t *)axlib_malloc(capacity);
+    if (grown_line == 0)
+    {
+        return 0;
+    }
+
+    if (line != 0)
+    {
+        axlib_memcpy(grown_line, line, used_length + 1);
+        axlib_free(line);
+    }
+    else
+    {
+        grown_line[0] = '\0';
+    }
+
+    *new_capacity = capacity;
+    return grown_line;
+}
+
 #if DEBUG_GEN_FLAG
 static void debug_print_generated_code(void)
 {
@@ -32,12 +71,14 @@ static void debug_print_generated_code(void)
 static uint8_t proc_src_line(
     token *token_arr,
     uint16_t *token_cnt_p,
-    const int8_t src_line[64],
+    const int8_t *src_line,
+    uint32_t src_line_len,
     uint16_t src_line_num)
 {
     check_Lexer lxr_result = lexer(
         token_arr,
         src_line,
+        src_line_len,
         src_line_num,
         *token_cnt_p);
     *token_cnt_p = lxr_result.lxr_past_token_cnt;
@@ -78,11 +119,25 @@ int32_t main(int32_t argc, char **argv)
 
     uint16_t token_cnt = 0;
     uint16_t src_line_num = 0;
-    uint16_t src_line_len = 0;
+    uint32_t src_line_len = 0;
+    uint32_t src_line_capacity = 0;
     uint8_t skip_line_feed = 0;
     uint32_t src_read_offset = 0;
-    int8_t src_line_buf[64] = {0};
     int8_t src_chunk[64] = {0};
+    int8_t *src_line_buf = source_line_grow(
+        0,
+        0,
+        0,
+        64,
+        &src_line_capacity);
+    uint8_t is_line_buffer_error = src_line_buf == 0;
+
+    if (is_line_buffer_error)
+    {
+        file_close(src_file_fd);
+        compiler_err(COMPILER_ERR_SOURCE_LINE_ALLOCATION_FAILED);
+        return 0;
+    }
 
     while (has_error == 0 && is_eof == 0)
     {
@@ -114,6 +169,7 @@ int32_t main(int32_t argc, char **argv)
                         token_arr,
                         &token_cnt,
                         src_line_buf,
+                        src_line_len,
                         src_line_num);
                     if (!line_ok)
                     {
@@ -157,6 +213,7 @@ int32_t main(int32_t argc, char **argv)
                             token_arr,
                             &token_cnt,
                             src_line_buf,
+                            src_line_len,
                             src_line_num);
                         if (!line_ok)
                         {
@@ -190,6 +247,7 @@ int32_t main(int32_t argc, char **argv)
                     token_arr,
                     &token_cnt,
                     src_line_buf,
+                    src_line_len,
                     src_line_num);
                 if (!line_ok)
                 {
@@ -200,31 +258,46 @@ int32_t main(int32_t argc, char **argv)
 
                 src_line_num++;
                 src_line_len = 0;
-
-                axlib_memset(
-                    src_line_buf,
-                    0,
-                    sizeof(src_line_buf));
+                src_line_buf[0] = '\0';
                 skip_line_feed = src_char == '\r';
                 continue;
             }
 
-            if (src_line_len >= 63)
+            if (src_line_len > (uint32_t)-1 - 2)
             {
-                write(STDIO, "%s", "LIMIT REACHED\n");
-                write(STDIO, "%d", src_line_len);
-
                 has_error = 1;
+                is_line_buffer_error = 1;
                 break;
+            }
+
+            if (src_line_len + 2 > src_line_capacity)
+            {
+                uint32_t grown_capacity = 0;
+                int8_t *grown_line = source_line_grow(
+                    src_line_buf,
+                    src_line_len,
+                    src_line_capacity,
+                    src_line_len + 2,
+                    &grown_capacity);
+                if (grown_line == 0)
+                {
+                    has_error = 1;
+                    is_line_buffer_error = 1;
+                    break;
+                }
+                src_line_buf = grown_line;
+                src_line_capacity = grown_capacity;
             }
 
             src_line_buf[src_line_len] =
                 src_char;
             src_line_len++;
+            src_line_buf[src_line_len] = '\0';
         }
     }
 
     file_close(src_file_fd);
+    axlib_free(src_line_buf);
 
     if (is_eof == 0)
     {
@@ -246,6 +319,10 @@ int32_t main(int32_t argc, char **argv)
         else if (is_lexer_error != 0)
         {
             error_code = COMPILER_ERR_INVALID_SOURCE_TOKEN;
+        }
+        else if (is_line_buffer_error != 0)
+        {
+            error_code = COMPILER_ERR_SOURCE_LINE_ALLOCATION_FAILED;
         }
 
         compiler_err(error_code);
